@@ -34,3 +34,9 @@ OpenAlex 用于发现作者和作品，不能把同名、旧机构或合著关�
 `python scripts/crossref_lookup.py --screen 10.1038/s41467-023-37888-w`
 
 原 DOI 元数据与 Crossref [updates 反向筛选](https://www.crossref.org/documentation/retrieve-metadata/rest-api/rest-api-filters/) 分开查询。仅保留候选通知明确指向原 DOI 的 update-to 关系，规范化去重；标题含 Correction 不足为证。返回超过单页、网络失败或无候选时，分别记录不完整或此次未检出，均不作无更正的保证。须独立核对出版社原始通知。支持最多50个 DOI 顺序查询，默认每个 DOI 间隔一秒；429或网络失败按未完成处理、不绕过限制。
+
+### 提交前静态门槛
+
+`python scripts/review_gate.py reviews/*.md`
+
+新投稿使用单独的 DOI 和证据层级字段（Markdown 行内代码写法见 README）（或官方记录、已排除疑点）。脚本检查 DOI 重复、公开状态、常见电子邮箱格式、HTTPS 来源和必要的复核栏目。输入文件仅作为文本读取，不执行其中的程序，不输出命中的联系方式。未通过时先改正，不能上传待核查草稿；门槛通过不代表来源真实、结论正确、身份已核实或没有敏感信息，仍需维护者实质审查和 PR 全文检查。
