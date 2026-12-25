@@ -2,6 +2,10 @@
 
 本项目以公开发表的论文为分析单位，记录可复核的研究方法、统计分析、数据一致性、可重复性及出版后更正。与[中国985高校学术图谱](https://github.com/aikyolin/-cn-985-academic-amatlas)独立维护，可通过 DOI 和官方学术主页关联。
 
+## 新流程（2026-12-26）
+
+采用 [DOI 驱动的批量筛查和独立复核](docs/pipeline.md)。原有证据与历史保留；先查 Crossref/Retraction Watch 公共元数据，再独立复核具体方法。未核查的线索不放入公开 PR，提交仅限客观证据与官方记录。
+
 ## 协作方式
 
 - 主仓库：`aikyolin/cn-985-research-integrity`。维护者负责复核、合并与发布；贡献者使用自己的账号 fork、建立分支并提交 PR。
