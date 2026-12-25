@@ -2,7 +2,9 @@ import sys
 from pathlib import Path
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
-from crossref_lookup import summarize,normalize
+from crossref_lookup import summarize,normalize,reverse_candidates,reverse_lookup,screen
+from unittest.mock import patch
+from urllib.error import URLError
 
 class TestMetadata(unittest.TestCase):
     def test_metadata_minimization(self):
@@ -18,3 +20,36 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(r['status'],'metadata_only_no_misconduct_inference')
     def test_invalid_input(self):
         with self.assertRaises(ValueError):normalize('https://example.invalid/')
+
+class ReverseTests(unittest.TestCase):
+    def test_match_only_real_edges_and_dedupe(self):
+        original="10.1234/original"
+        payload={"message":{"total-results":5,"items":[
+          {"DOI":"10.1234/notice","update-to":[{"DOI":original,"type":"correction"}]},
+          {"DOI":"10.1234/other","update-to":[{"DOI":"10.1234/wrong","type":"retraction"}]},
+          {"DOI":"10.1234/NOTICE","update-to":[{"DOI":original.upper(),"type":"correction"},{"DOI":"10.1234/unrelated"}]},
+          {"DOI":"10.1234/title","title":["Correction"]},
+          {"DOI":"10.1234/multi","update-to":[{"DOI":"10.1234/unrelated"},{"DOI":original,"type":"correction"}]}
+        ]}}
+        result=reverse_candidates(original,payload)
+        self.assertEqual([x["notice_doi"] for x in result["notice_candidates"]],["10.1234/notice","10.1234/multi"])
+        self.assertEqual(result["unmatched"],2)
+        self.assertEqual(result["status"],"complete_page")
+        self.assertEqual(len(result["notice_candidates"][0]["matching_edges"]),1)
+    def test_truncated_page(self):
+        r=reverse_candidates("10.1234/a",{"message":{"total-results":1000,"items":[]}})
+        self.assertEqual(r["status"],"incomplete_page")
+    def test_lookup_failure_is_not_clearance(self):
+        with patch("crossref_lookup.get_json",side_effect=URLError("test")):
+            r=reverse_lookup("10.1234/a")
+        self.assertEqual(r["status"],"lookup_incomplete")
+    def test_routing_and_reverse_target(self):
+        with patch("crossref_lookup.get_json",return_value={"message":{"total-results":1,"items":[{"DOI":"10.1234/c","update-to":[{"DOI":"10.1234/a","type":"correction"}]}]}}) as get:
+            r=reverse_lookup("10.1234/a")
+        self.assertIn("filter=updates%3A10.1234%2Fa",get.call_args.args[0])
+        self.assertEqual(r["notice_candidates"][0]["notice_doi"],"10.1234/c")
+    def test_metadata_and_reverse_separate(self):
+        with patch("crossref_lookup.lookup",side_effect=URLError("test")),patch("crossref_lookup.reverse_lookup",return_value={"status":"complete_page","notice_candidates":[]}):
+            r=screen("10.1234/a")
+        self.assertEqual(r["metadata"]["status"],"lookup_incomplete")
+        self.assertEqual(r["reverse"]["status"],"complete_page")

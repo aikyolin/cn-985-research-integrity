@@ -3,8 +3,10 @@ import argparse
 import datetime
 import json
 import re
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
+from urllib.error import URLError
+import time
 
 DOI=re.compile(r"10\.\d{4,9}/[^\s]+\Z", re.I)
 
@@ -29,15 +31,84 @@ def summarize(doi, payload):
         "retrieved_at":datetime.date.today().isoformat(),
         "status":"metadata_only_no_misconduct_inference"}
 
-def lookup(doi):
-    doi=normalize(doi)
-    url="https://api.crossref.org/works/"+quote(doi,safe="/")
+def get_json(url):
     with urlopen(Request(url,headers={"User-Agent":"AcademicAtlasIntegrity/1.0 (metadata research)"}),timeout=20) as r:
         data=r.read(2_000_001)
         if len(data)>2_000_000:raise ValueError("Oversized response")
-    return summarize(doi,json.loads(data))
+    return json.loads(data)
+
+def lookup(doi):
+    doi=normalize(doi)
+    return summarize(doi,get_json("https://api.crossref.org/works/"+quote(doi,safe="/")))
+
+def reverse_candidates(original, payload):
+    """Select only explicit matching update-to edges; never infer from title."""
+    original=normalize(original)
+    m=payload["message"]
+    items=m["items"]
+    total=m["total-results"]
+    if not isinstance(items,list) or type(total) is not int or total<0:
+        raise ValueError("Unexpected reverse result shape")
+    candidates={}
+    unmatched=0
+    for row in items:
+        try: notice=normalize(row["DOI"])
+        except (ValueError,KeyError,TypeError,AttributeError):
+            unmatched+=1
+            continue
+        matches=[]
+        for edge in row.get("update-to",[]):
+            try: target=normalize(edge["DOI"])
+            except (ValueError,KeyError,TypeError,AttributeError): continue
+            if target==original:
+                normalized={k:edge[k] for k in ("type","label","source","updated") if k in edge}
+                normalized["DOI"]=target
+                if normalized not in matches:matches.append(normalized)
+        if matches and notice!=original:
+            record=candidates.setdefault(notice,{"notice_doi":notice,"title":row.get("title",[]),
+                   "published":row.get("published"),"matching_edges":[],
+                   "verification":"publisher_confirmation_required"})
+            for edge in matches:
+                if edge not in record["matching_edges"]:record["matching_edges"].append(edge)
+        else: unmatched+=1
+    return {"original_doi":original,"query_source":"crossref_reverse_updates_filter",
+            "total_results":total,"returned":len(items),"unmatched":unmatched,
+            "status":"complete_page" if len(items)>=total else "incomplete_page",
+            "notice_candidates":list(candidates.values()),
+            "interpretation":"No returned notice is not proof of absence; publisher verification required."}
+
+def reverse_lookup(doi):
+    doi=normalize(doi)
+    url="https://api.crossref.org/works?"+urlencode({"filter":"updates:"+doi,"rows":100,
+             "select":"DOI,title,update-to,published,URL"})
+    try:
+        return reverse_candidates(doi,get_json(url))
+    except (URLError, TimeoutError, ValueError, TypeError, KeyError) as exc:
+        return {"original_doi":doi,"query_source":"crossref_reverse_updates_filter",
+                "status":"lookup_incomplete","error_type":type(exc).__name__,
+                "notice_candidates":[],"interpretation":"Lookup failed; no conclusion about notices."}
+
+def screen(doi):
+    doi=normalize(doi)
+    try: metadata={"status":"retrieved","record":lookup(doi)}
+    except (URLError, TimeoutError, ValueError, TypeError, KeyError) as exc:
+        metadata={"status":"lookup_incomplete","error_type":type(exc).__name__}
+    # Keep embedded relations separate from reverse-filter results.
+    return {"doi":doi,"metadata":metadata,"reverse":reverse_lookup(doi),
+            "status":"metadata_screening_not_misconduct_finding"}
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("doi")
-    print(json.dumps(lookup(p.parse_args().doi),ensure_ascii=False,indent=2))
+    p.add_argument("doi",nargs="*")
+    p.add_argument("--reverse",action="store_true",help="Discover notices updating original DOI")
+    p.add_argument("--screen",action="store_true",help="Embedded metadata and reverse discovery")
+    args=p.parse_args()
+    if not args.doi:p.error("Supply at least one DOI")
+    if len(args.doi)>50:p.error("At most 50 unique DOIs per run")
+    inputs=list(dict.fromkeys(normalize(x) for x in args.doi))
+    fn=screen if args.screen else reverse_lookup if args.reverse else lookup
+    results=[]
+    for idx,doi in enumerate(inputs):
+        if idx:time.sleep(1)
+        results.append(fn(doi))
+    print(json.dumps(results[0] if len(results)==1 else results,ensure_ascii=False,indent=2))

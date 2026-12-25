@@ -28,3 +28,9 @@ OpenAlex 用于发现作者和作品，不能把同名、旧机构或合著关�
 
 `python scripts/crossref_lookup.py 10.1038/s41467-023-37888-w`
 查询 Crossref 公共 API 并输出最小化题录与 update-to/update-policy 相关字段。不会访问论文全文，不会下载个人联系方式，不进行自动裁定或发布。网络限制或失败直接报告；无更新字段仅表示该次返回没有更新。后续批处理按来源速率限制和条款扩展。
+
+### 从原论文反查更正通知
+
+`python scripts/crossref_lookup.py --screen 10.1038/s41467-023-37888-w`
+
+原 DOI 元数据与 Crossref [updates 反向筛选](https://www.crossref.org/documentation/retrieve-metadata/rest-api/rest-api-filters/) 分开查询。仅保留候选通知明确指向原 DOI 的 update-to 关系，规范化去重；标题含 Correction 不足为证。返回超过单页、网络失败或无候选时，分别记录不完整或此次未检出，均不作无更正的保证。须独立核对出版社原始通知。支持最多50个 DOI 顺序查询，默认每个 DOI 间隔一秒；429或网络失败按未完成处理、不绕过限制。
