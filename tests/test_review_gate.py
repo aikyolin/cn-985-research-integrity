@@ -12,10 +12,15 @@ EXAMPLE="""# Test
 - 核查日期：2026-12-26
 - 原始来源：https://example.org/article
 ## 检查范围
+核对正文表一及其分母定义。
 ## 可复现步骤
+将表一三个计数求和，并与总样本数比较。
 ## 局限性
+仅检查公开正文，未获得原始数据。
 ## 替代解释
+差值可能来自舍入或不同分析样本。
 ## 官方更正
+本次仅查阅出版商更新栏目，未检出更正。
 """
 
 class ReviewGate(unittest.TestCase):
@@ -25,6 +30,23 @@ class ReviewGate(unittest.TestCase):
     def test_missing_source_and_limit(self):
         r=inspect_text(EXAMPLE.replace("原始来源：https://example.org/article","").replace("局限性",""))
         self.assertIn("missing_https_source",r["errors"]);self.assertIn("missing_limitations",r["errors"])
+    def test_footer_link_not_source(self):
+        text=EXAMPLE.replace("原始来源：https://example.org/article","原始来源：")+"\n## 帮助\nhttps://example.org/help"
+        self.assertIn("missing_https_source",inspect_text(text)["errors"])
+    def test_empty_template(self):
+        text=EXAMPLE.replace("核对正文表一及其分母定义。","待填").replace("将表一三个计数求和，并与总样本数比较。","").replace("仅检查公开正文，未获得原始数据。","TODO").replace("差值可能来自舍入或不同分析样本。","")
+        errors=inspect_text(text)["errors"]
+        self.assertTrue({"missing_scope","missing_reproduction","missing_limitations","missing_alternative"} <= set(errors))
+    def test_nested_sources(self):
+        text=EXAMPLE.replace("- 原始来源：https://example.org/article","- **原始来源链接**:\n  - 正文：https://example.org/article")
+        self.assertEqual(inspect_text(text)["errors"],[])
+    def test_official_record_without_experiment(self):
+        text=EXAMPLE.replace("可复核观察","官方记录").replace("## 可复现步骤\n将表一三个计数求和，并与总样本数比较。\n","").replace("核对正文表一及其分母定义。","对照出版社正式更正和原文 DOI。").replace("本次仅查阅出版商更新栏目，未检出更正。","出版社发布正式通知，补充遗漏资助信息。")
+        self.assertEqual(inspect_text(text)["errors"],[])
+        self.assertIn("missing_notice_check",inspect_text(text.replace("出版社发布正式通知，补充遗漏资助信息。","待填"))["errors"])
+    def test_fenced_example_not_evidence(self):
+        text=EXAMPLE.replace("- 原始来源：https://example.org/article","- 原始来源：\n```markdown\n- 原始来源：https://example.org/article\n```")
+        self.assertIn("missing_https_source",inspect_text(text)["errors"])
     def test_duplicate(self):
         with tempfile.TemporaryDirectory() as directory:
             files=[Path(directory)/s for s in ("a.md","b.md")]
