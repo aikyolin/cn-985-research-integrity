@@ -92,3 +92,10 @@ Crossref 官方文档：https://www.crossref.org/documentation/retrieve-metadata
 每轮最多20个请求、间隔至少一秒，遇网络失败或 HTTP 错误停止，后续按退避处理。仅输出 DOI 与计数，结果不进入公开仓库。续跑须核对队列指纹；只有同一指纹才能沿用 next_offset，若队列改变重新去重。新增 DOI 仍需对原始出版者及作者关联独立确认，再进入勘误、方法与复现核查。
 
 2026-12-26 实际试点：图谱 2,223 条书目、403 个显式独立 DOI；未显式识别项中 859 组题名、年份、文献类型符合本轮查询条件。首批5组成功返回，4组存在唯一精确候选，1组未返回精确匹配；4个候选与显式 DOI 集合不重叠。不是四篇已审核论文。全部单元测试通过，未完成的书目仍留本地等待后续检索。
+
+### 合并 DOI 原始题录查询（最多 20 个）
+Crossref 官方 REST API 支持重复 DOI 过滤器，参见 [Crossref 技术社区](https://community.crossref.org/t/is-the-present-implementation-of-the-doi-filter-endpoint-redundant/3786) 与 [API 使用建议](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)。用 DOI 精确匹配而非返回顺序对齐，输出仅包含题名、类型、出版日期及已披露的更新关系；不保存作者姓名或联系方式。任何缺项、错配、重复、分页不全及网络错误都标记不完整，不能作为“未撤稿”的结论。
+
+`python scripts/crossref_batch_metadata.py DOI1 DOI2 --local-output /private/metadata-batch.json`
+
+2026-12-27 实际验证两次五个 DOI 的合并请求，各返回五个精确匹配（第二次通过上方脚本）。输入为本地书目候选，未确认作者身份及原始论文版本、未进行学术质量判断。该步骤只替代逐 DOI 原始题录查询，不能替代反向更新查询、官方撤稿数据匹配、出版社正文及专业复核。合成单元测试验证缺失、重复、错配、分页、非法输入和姓名字段排除。
