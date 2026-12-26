@@ -3,7 +3,7 @@ import unittest
 from fractions import Fraction
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
-from numeric_screen import rounded_interval, sum_check, count_percent, ratio_check
+from numeric_screen import rounded_interval, sum_check, count_percent, ratio_check, score_bounds
 
 class NumericTests(unittest.TestCase):
     def test_precision_preserved(self):
@@ -24,6 +24,18 @@ class NumericTests(unittest.TestCase):
     def test_ratio(self):
         self.assertEqual(ratio_check("3.7","0.020","186")["classification"],"compatible_with_rounding")
         self.assertEqual(ratio_check("-1.0","2.0","-0.5")["classification"],"compatible_with_rounding")
+    def test_weighted_score_bounds(self):
+        result=score_bounds([(9,4),(4,8),(2,2),(7,4)],100)
+        self.assertEqual(result["calculated_maximum"],100)
+        self.assertEqual(result["component_count"],22)
+        self.assertEqual(result["classification"],"consistent_score_maximum")
+    def test_uniform_score_needs_context(self):
+        result=score_bounds([(22,4)],100)
+        self.assertEqual(result["calculated_maximum"],88)
+        self.assertEqual(result["classification"],"score_maximum_needs_context")
+    def test_score_invalid(self):
+        for args in [([],100),([(0,4)],100),([(1,-1)],100),([(True,4)],100),([(1,4)],True),([(1,4.0)],4)]:
+            with self.assertRaises(ValueError):score_bounds(*args)
     def test_invalid(self):
         for x in ("1e3","NaN","0.5%",""):
             with self.assertRaises(ValueError): rounded_interval(x)

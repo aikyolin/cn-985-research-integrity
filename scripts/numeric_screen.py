@@ -58,6 +58,32 @@ def ratio_check(numerator, denominator, ratio):
     return compare((min(candidates),max(candidates)), rounded_interval(ratio),
                    "Ratio equals numerator / denominator, both measured in the stated compatible units, using nearest-last-decimal rounding.")
 
+def score_bounds(groups, reported_max):
+    """Check exact scoring bounds using counts and per-component maxima.
+
+    This tests the disclosed scoring table, not actual scores or data.
+    Each group is (number of components, exact maximum).
+    """
+    if not isinstance(groups, (list, tuple)) or not 1 <= len(groups) <= 100:
+        raise ValueError("Supply 1–100 scoring groups")
+    if type(reported_max) is not int or reported_max < 0:
+        raise ValueError("Reported maximum must be an exact nonnegative integer")
+    validated = []
+    for group in groups:
+        if not isinstance(group, (tuple, list)) or len(group) != 2:
+            raise ValueError("Each group must contain count and maximum")
+        n, maximum = group
+        if type(n) is not int or type(maximum) is not int or not 1 <= n <= 10000 or not 0 <= maximum <= 1000000:
+            raise ValueError("Require exact positive count and nonnegative maximum")
+        validated.append((n, maximum))
+    calculated = sum(n * maximum for n, maximum in validated)
+    return {"status": OUTCOME,
+            "classification": "consistent_score_maximum" if calculated == reported_max else "score_maximum_needs_context",
+            "component_count": sum(n for n, _ in validated),
+            "calculated_maximum": calculated, "reported_maximum": reported_max,
+            "assumptions": "All components can attain their listed maxima together; no additional weighting, scaling or constraints.",
+            "limitations": "Checks stated score bounds only, not actual score implementation, study results, or research integrity."}
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="mode", required=True)
