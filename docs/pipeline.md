@@ -64,3 +64,11 @@ OpenAlex 用于发现作者和作品，不能把同名、旧机构或合著关�
 `python scripts/resumable_screen.py /path/to/atlas/data/people --state /private/path/doi-screen.json --limit 10`
 
 状态文件必须位于仓库之外，不提交、不共享。顺序执行，每个 DOI 间隔至少一秒，最多50条；原子写入每条结果，中断后可恢复。同一 DOI 原始元数据与反向查询均完整、反向查询无无法匹配项，才标记为元数据筛查完成。此前已完成的跳过；未完成项先冷却30分钟，失败次数增加时指数退避、最长24小时。遇到查询失败停止当前批次，避免连续请求；再次运行按冷却时间处理。完整只是本轮查询的技术状态，不是论文审查通过，也不保证不存在更新通知。出版后更新需要后续独立定期复查；候选通知仍须核对出版者。不要并发使用同一个状态文件。命令只输出汇总计数，不公开候选清单。
+
+### Retraction Watch 全量 CSV 离线匹配
+
+官方来源：[Crossref 文档](https://www.crossref.org/documentation/retrieve-metadata/retraction-watch/)；[官方数据仓库](https://gitlab.com/crossref/retraction-watch-data)。从官方仓库合法下载原始 CSV 至私有工作目录，记录其版本与下载时间。不要执行数据源中的代码。
+
+`python scripts/retraction_watch_match.py /path/to/atlas/data/people /private/retraction_watch.csv --local-output /private/rw-match.json`
+
+仅匹配规范化的 OriginalPaperDOI，不将 RetractionDOI、标题、作者或单位名称误作原论文身份。区分原始 DOI、通知 DOI（缺失保留为空）、通知类型、日期和记录 ID。精确重复条目去重，不把不同通知（包括恢复/更正）合并为单一撤稿结论。不输出作者、机构、联系方式、原因长文本。以结果文件记录 CSV SHA256 和计数；源文件及详细匹配结果只留本地，不提交公开仓库。命中仍须依据原出版社通知核对事实，未命中只表示该数据快照中无精确 DOI 命中，不等于没有更新。CSV 对非撤稿更新的覆盖并不全面。脚本合成样本测试通过后还需实际 CSV 验证；下载失败时不声称已完成全量检查。
