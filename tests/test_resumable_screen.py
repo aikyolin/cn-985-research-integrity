@@ -1,0 +1,63 @@
+import sys
+from pathlib import Path
+import tempfile
+from datetime import datetime, timedelta, timezone
+import unittest
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import resumable_screen as rs
+
+
+class TestResume(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "state.json"
+        self.now = datetime(2026, 12, 26, tzinfo=timezone.utc)
+        self.calls = []
+        self.fail = set()
+
+    def screen(self, doi):
+        self.calls.append(doi)
+        return {"doi": doi,
+                "metadata": {"status": "lookup_incomplete" if doi in self.fail else "retrieved"},
+                "reverse": {"status": "complete_page", "unmatched": 0, "notice_candidates": []}}
+
+    def run_batch(self, limit=50):
+        return rs.run(["10.1000/a", "10.1000/b", "10.1000/a"], rs.load_state(self.path),
+                      self.path, limit, now=lambda: self.now, screen=self.screen, sleep=lambda _: None)
+
+    def test_resume_success(self):
+        self.run_batch(1)
+        m = self.run_batch(1)["metrics"]
+        self.assertEqual(self.calls, ["10.1000/a", "10.1000/b"])
+        self.assertEqual(m["previously_complete"], 1)
+        self.assertEqual(m["newly_complete"], 1)
+
+    def test_failure_cooldown_and_later_retry(self):
+        self.fail.add("10.1000/a")
+        m = self.run_batch()["metrics"]
+        self.assertEqual(m["incomplete"], 1)
+        self.assertEqual(m["stopped_after_lookup_failure"], 1)
+        self.assertEqual(m["unvisited_after_stop"], 1)
+        m = self.run_batch()["metrics"]
+        self.assertEqual(m["deferred"], 1)
+        self.assertEqual(m["newly_complete"], 1)
+        self.now += timedelta(minutes=30)
+        self.fail.clear()
+        m = self.run_batch()["metrics"]
+        self.assertEqual(m["newly_complete"], 1)
+        self.assertEqual(rs.load_state(self.path)["records"]["10.1000/a"]["attempts"], 2)
+
+    def test_partial_reverse_not_complete(self):
+        self.assertFalse(rs.complete({"metadata": {"status": "retrieved"},
+                         "reverse": {"status": "incomplete_page", "unmatched": 0}}))
+        self.assertFalse(rs.complete({"metadata": {"status": "retrieved"},
+                         "reverse": {"status": "complete_page", "unmatched": 1}}))
+
+    def test_invalid_limit(self):
+        with self.assertRaises(ValueError):
+            self.run_batch(51)
+
+
+if __name__ == "__main__":
+    unittest.main()
