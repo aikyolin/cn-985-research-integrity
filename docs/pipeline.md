@@ -72,3 +72,13 @@ OpenAlex 用于发现作者和作品，不能把同名、旧机构或合著关�
 `python scripts/retraction_watch_match.py /path/to/atlas/data/people /private/retraction_watch.csv --local-output /private/rw-match.json`
 
 仅匹配规范化的 OriginalPaperDOI，不将 RetractionDOI、标题、作者或单位名称误作原论文身份。区分原始 DOI、通知 DOI（缺失保留为空）、通知类型、日期和记录 ID。精确重复条目去重，不把不同通知（包括恢复/更正）合并为单一撤稿结论。不输出作者、机构、联系方式、原因长文本。以结果文件记录 CSV SHA256 和计数；源文件及详细匹配结果只留本地，不提交公开仓库。命中仍须依据原出版社通知核对事实，未命中只表示该数据快照中无精确 DOI 命中，不等于没有更新。CSV 对非撤稿更新的覆盖并不全面。脚本合成样本测试通过后还需实际 CSV 验证；下载失败时不声称已完成全量检查。
+
+### Crossref 合并反向更新查询（每批最多 20 条）
+
+Crossref 官方文档：https://www.crossref.org/documentation/retrieve-metadata/rest-api/rest-api-filters/ 及 https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/ 。
+
+重复 `updates:` 过滤器可将多个原始 DOI 合并查询；2026-12-26 实际请求同时返回两个已知通知（出版社更正与撤稿），证明该组合在当次响应有效。脚本对返回的每一条通知要求至少存在一个显式匹配的原始 DOI 关系，分开保存各 DOI 的候选。分页不全、无归属记录、重复返回或 HTTP 错误均标记不完整。每批最多 20 个 DOI、100 条返回结果；DOI 内含逗号或查询过长的使用单条查询。结果只写仓库外的本地文件。
+
+`python scripts/crossref_batch_updates.py DOI1 DOI2 --local-output /private/batch.json`
+
+已验证合成测试包括方向、缺页、错配、重复与分隔符风险；实际脚本复查及十条图谱候选请求此次遭遇 HTTP 错误，不计完成。后续应在合法可访问时继续复核，暂不替代原有带退避的单条补查。无命中只代表该次返回的结果，不等于没有更新通知；正式事实仍需出版社核实。已知阳性对照只测试工具，不计入图谱候选分母。
