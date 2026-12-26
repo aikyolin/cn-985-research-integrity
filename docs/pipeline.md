@@ -82,3 +82,13 @@ Crossref 官方文档：https://www.crossref.org/documentation/retrieve-metadata
 `python scripts/crossref_batch_updates.py DOI1 DOI2 --local-output /private/batch.json`
 
 已验证合成测试包括方向、缺页、错配、重复与分隔符风险；实际脚本复查及十条图谱候选请求此次遭遇 HTTP 错误，不计完成。后续应在合法可访问时继续复核，暂不替代原有带退避的单条补查。无命中只代表该次返回的结果，不等于没有更新通知；正式事实仍需出版社核实。已知阳性对照只测试工具，不计入图谱候选分母。
+
+### 题名、年份、文献类型补齐 DOI 候选
+
+原有图谱书目中大量记录没有显式 DOI，因此先用 Crossref [公开书目查询](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) 扩展候选池，而不是逐篇手工查找。仅对有题名、四位年份与支持的文献类型、未发现明确 DOI 的记录查询；同一规范题名、年份和类型合并为一个任务。不传教师姓名、机构、联系方式或内部人员标识。要求返回题名严格匹配（仅大小写、空白、末尾句点归一）、出版年份、文献类型一致；返回多种 DOI 时暂缓，不按搜索排名决定。只在返回的有限结果中找到匹配，不保证全球唯一，也不确认图谱作者关系、论文质量或已完成核查。
+
+`python scripts/title_doi_candidates.py /path/to/atlas/data/people --limit 5 --offset 0 --local-output /private/title-queue.json`
+
+每轮最多20个请求、间隔至少一秒，遇网络失败或 HTTP 错误停止，后续按退避处理。仅输出 DOI 与计数，结果不进入公开仓库。续跑须核对队列指纹；只有同一指纹才能沿用 next_offset，若队列改变重新去重。新增 DOI 仍需对原始出版者及作者关联独立确认，再进入勘误、方法与复现核查。
+
+2026-12-26 实际试点：图谱 2,223 条书目、403 个显式独立 DOI；未显式识别项中 859 组题名、年份、文献类型符合本轮查询条件。首批5组成功返回，4组存在唯一精确候选，1组未返回精确匹配；4个候选与显式 DOI 集合不重叠。不是四篇已审核论文。全部单元测试通过，未完成的书目仍留本地等待后续检索。
