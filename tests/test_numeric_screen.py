@@ -3,7 +3,7 @@ import unittest
 from fractions import Fraction
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
-from numeric_screen import rounded_interval, sum_check, count_percent, ratio_check, score_bounds, component_percent
+from numeric_screen import rounded_interval, sum_check, count_percent, ratio_check, score_bounds, component_percent, shared_affine_check
 
 class NumericTests(unittest.TestCase):
     def test_precision_preserved(self):
@@ -47,6 +47,25 @@ class NumericTests(unittest.TestCase):
     def test_score_invalid(self):
         for args in [([],100),([(0,4)],100),([(1,-1)],100),([(True,4)],100),([(1,4)],True),([(1,4.0)],4)]:
             with self.assertRaises(ValueError):score_bounds(*args)
+    def test_shared_affine_rounding(self):
+        r=shared_affine_check("568","4.2",[("0.419","569.78"),("-0.045","567.8")])
+        self.assertEqual(r["classification"],"compatible_with_rounding")
+        off=Fraction(r["feasibility_witness"]["offset_exact"])
+        k=Fraction(r["feasibility_witness"]["scale_exact"])
+        for x,y in [("0.419","569.78"),("-0.045","567.8")]:
+            xl,xh=rounded_interval(x);yl,yh=rounded_interval(y)
+            self.assertLessEqual(off+k*xl,yh)
+            self.assertGreaterEqual(off+k*xh,yl)
+    def test_shared_affine_joint_conflict(self):
+        # Each observation separately can use a different offset, but cannot
+        # share one offset and scale with the other observation.
+        a=("1.000","10.60");b=("1.000","11.40")
+        for pair in (a,b):
+            self.assertEqual(shared_affine_check("10","1.0",[pair])["classification"],"compatible_with_rounding")
+        self.assertIsNone(shared_affine_check("10","1.0",[a,b])["feasibility_witness"])
+    def test_shared_affine_invalid(self):
+        for args in [("0","0", [("1","1")]),("1","1",[]),("1","1",[("1","2","3")])]:
+            with self.assertRaises(ValueError):shared_affine_check(*args)
     def test_invalid(self):
         for x in ("1e3","NaN","0.5%",""):
             with self.assertRaises(ValueError): rounded_interval(x)

@@ -72,6 +72,51 @@ def component_percent(part, remainder, percent):
     return compare(expected, rounded_interval(percent),
                    "Part and remainder are additive in the same units and sample; percentage is 100*part/(part+remainder); nearest-last-decimal rounding.")
 
+def shared_affine_check(offset, scale, observations):
+    """Check if all displayed pairs can share y = offset + scale*x.
+
+    All inputs are rounded decimal strings in consistent units. With scale
+    strictly positive, each pair gives two linear half-plane constraints on
+    the shared offset and scale. Clip the initial rounding rectangle exactly.
+    """
+    a,b = rounded_interval(offset)
+    c,d = rounded_interval(scale)
+    if c <= 0:
+        raise ValueError("The whole scale interval must be positive")
+    if not isinstance(observations, (list, tuple)) or not 1 <= len(observations) <= 100:
+        raise ValueError("Supply 1–100 displayed (x, y) pairs")
+    polygon = [(a,c),(b,c),(b,d),(a,d)]
+    def clip(vertices, slope, intercept, sign):
+        def f(v):
+            return sign*(v[0]+slope*v[1]-intercept)
+        if not vertices:
+            return []
+        out = []
+        for u,v in zip(vertices,vertices[1:]+vertices[:1]):
+            fu,fv=f(u),f(v)
+            if fu>=0:
+                out.append(u)
+            if (fu<0<fv) or (fv<0<fu):
+                t=fu/(fu-fv)
+                out.append(tuple(x+t*(y-x) for x,y in zip(u,v)))
+        return out
+    for pair in observations:
+        if not isinstance(pair, (list, tuple)) or len(pair)!=2:
+            raise ValueError("Each observation must be a displayed (x,y) pair")
+        xlo,xhi=rounded_interval(pair[0]);ylo,yhi=rounded_interval(pair[1])
+        polygon=clip(polygon,xhi,ylo,1)
+        polygon=clip(polygon,xlo,yhi,-1)
+    witness = None
+    if polygon:
+        off,k=polygon[0]
+        witness={"offset_exact":str(off),"scale_exact":str(k)}
+    return {"status":OUTCOME,
+            "classification":"compatible_with_rounding" if polygon else "not_explained_by_rounding_under_assumptions",
+            "observation_count":len(observations),
+            "feasibility_witness":witness,
+            "assumptions":"All pairs share one offset and strictly positive scale; x and y units are consistent; nearest-last-decimal rounding with inclusive ties.",
+            "limitations":"A feasible witness is not a parameter estimate or statement about the actual measurements; an empty set only rejects the specified model."}
+
 def score_bounds(groups, reported_max):
     """Check exact scoring bounds using counts and per-component maxima.
 
@@ -110,11 +155,14 @@ def main():
     r.add_argument("numerator"); r.add_argument("denominator"); r.add_argument("ratio")
     f=sub.add_parser("component-percent")
     f.add_argument("part"); f.add_argument("remainder"); f.add_argument("percent")
+    sa=sub.add_parser("shared-affine")
+    sa.add_argument("offset"); sa.add_argument("scale");sa.add_argument("pairs",nargs="+",help="Each token x:y in compatible units")
     args=p.parse_args()
     try:
         result = (sum_check(args.components,args.total) if args.mode=="sum"
                   else count_percent(args.numerator,args.denominator,args.percent) if args.mode=="count-percent"
                   else component_percent(args.part,args.remainder,args.percent) if args.mode=="component-percent"
+                  else shared_affine_check(args.offset,args.scale,[z.split(":") for z in args.pairs]) if args.mode=="shared-affine"
                   else ratio_check(args.numerator,args.denominator,args.ratio))
     except ValueError as exc:
         p.error(str(exc))
