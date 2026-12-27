@@ -3,7 +3,7 @@ import unittest
 from fractions import Fraction
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
-from numeric_screen import rounded_interval, sum_check, count_percent, ratio_check, score_bounds
+from numeric_screen import rounded_interval, sum_check, count_percent, ratio_check, score_bounds, component_percent
 
 class NumericTests(unittest.TestCase):
     def test_precision_preserved(self):
@@ -24,6 +24,17 @@ class NumericTests(unittest.TestCase):
     def test_ratio(self):
         self.assertEqual(ratio_check("3.7","0.020","186")["classification"],"compatible_with_rounding")
         self.assertEqual(ratio_check("-1.0","2.0","-0.5")["classification"],"compatible_with_rounding")
+    def test_component_percent_rounding(self):
+        self.assertEqual(component_percent("2.3","12.3","15.7")["classification"],"compatible_with_rounding")
+        self.assertEqual(component_percent("6.4","8.2","43.9")["classification"],"compatible_with_rounding")
+    def test_component_percent_bounds(self):
+        r=component_percent("2.3","12.3","20.0")
+        self.assertEqual(r["classification"],"not_explained_by_rounding_under_assumptions")
+        self.assertEqual(r["derived_interval"][0]["exact"],str(Fraction(1125,73)))
+        self.assertEqual(r["derived_interval"][1]["exact"],str(Fraction(1175,73)))
+    def test_component_percent_invalid(self):
+        for a,b in [("-1","2"),("0","0")]:
+            with self.assertRaises(ValueError):component_percent(a,b,"20")
     def test_weighted_score_bounds(self):
         result=score_bounds([(9,4),(4,8),(2,2),(7,4)],100)
         self.assertEqual(result["calculated_maximum"],100)

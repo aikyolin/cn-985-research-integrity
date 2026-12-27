@@ -58,6 +58,20 @@ def ratio_check(numerator, denominator, ratio):
     return compare((min(candidates),max(candidates)), rounded_interval(ratio),
                    "Ratio equals numerator / denominator, both measured in the stated compatible units, using nearest-last-decimal rounding.")
 
+def component_percent(part, remainder, percent):
+    """Bound 100*part/(part+remainder) with independent displayed rounding.
+
+    The part occurs in numerator and denominator, so independent ratio bounds
+    for the sum would double-count its uncertainty.
+    """
+    a,b = rounded_interval(part)
+    c,d = rounded_interval(remainder)
+    if min(a,c)<0 or a+c<=0:
+        raise ValueError("Require nonnegative component intervals and a positive total")
+    expected = (100*a/(a+d), 100*b/(b+c))
+    return compare(expected, rounded_interval(percent),
+                   "Part and remainder are additive in the same units and sample; percentage is 100*part/(part+remainder); nearest-last-decimal rounding.")
+
 def score_bounds(groups, reported_max):
     """Check exact scoring bounds using counts and per-component maxima.
 
@@ -94,10 +108,13 @@ def main():
     c.add_argument("numerator",type=int); c.add_argument("denominator",type=int); c.add_argument("percent")
     r=sub.add_parser("ratio")
     r.add_argument("numerator"); r.add_argument("denominator"); r.add_argument("ratio")
+    f=sub.add_parser("component-percent")
+    f.add_argument("part"); f.add_argument("remainder"); f.add_argument("percent")
     args=p.parse_args()
     try:
         result = (sum_check(args.components,args.total) if args.mode=="sum"
                   else count_percent(args.numerator,args.denominator,args.percent) if args.mode=="count-percent"
+                  else component_percent(args.part,args.remainder,args.percent) if args.mode=="component-percent"
                   else ratio_check(args.numerator,args.denominator,args.ratio))
     except ValueError as exc:
         p.error(str(exc))
