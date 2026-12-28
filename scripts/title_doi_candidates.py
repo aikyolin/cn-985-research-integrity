@@ -62,14 +62,16 @@ def lookup(c):
 def run(shards,limit,start,output):
     if not 1<=limit<=20 or start<0:raise ValueError('Require 1–20 requests and nonnegative offset')
     qs=candidates(shards);existing=set(queue(shards)['dois'])
-    counts=Counter();discovered=set();attempted=0
+    counts=Counter();discovered=set();attempted=0;failure=None
     fingerprint=hashlib.sha256(json.dumps(qs,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
     for i,c in enumerate(qs[start:start+limit]):
         if i:time.sleep(1)
         r=lookup(c);attempted+=1;counts[r['status']]+=1
-        if r['status']=='lookup_incomplete':break
+        if r['status']=='lookup_incomplete':
+            failure={k:r[k] for k in ('error_type','http_status') if k in r}
+            break
         discovered.update(r['dois'])
-    result={'source':'Crossref public title/year/type search','eligible_unique_queries':len(qs),'queue_sha256':fingerprint,'offset':start,'attempted':attempted,'next_offset':start+attempted-counts['lookup_incomplete'],'metrics':dict(counts),'already_in_explicit_queue':len(discovered&existing),'new_doi_candidates':len(discovered-existing),'dois':sorted(discovered-existing),'limits':'Exact title/year/type among returned results is a candidate only, not proof of identity, uniqueness, authorship, or quality. An incomplete request is not a negative result.'}
+    result={'source':'Crossref public title/year/type search','eligible_unique_queries':len(qs),'queue_sha256':fingerprint,'offset':start,'attempted':attempted,'next_offset':start+attempted-counts['lookup_incomplete'],'metrics':dict(counts),'failure':failure,'already_in_explicit_queue':len(discovered&existing),'new_doi_candidates':len(discovered-existing),'dois':sorted(discovered-existing),'limits':'Exact title/year/type among returned results is a candidate only, not proof of identity, uniqueness, authorship, or quality. An incomplete request is not a negative result.'}
     with output.open('x',encoding='utf-8') as f:json.dump(result,f,ensure_ascii=False,indent=2);f.write('\n')
     return {k:v for k,v in result.items() if k!='dois'}
 

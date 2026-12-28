@@ -86,15 +86,21 @@ def reverse_lookup(doi):
     except (URLError, TimeoutError, ValueError, TypeError, KeyError) as exc:
         return {"original_doi":doi,"query_source":"crossref_reverse_updates_filter",
                 "status":"lookup_incomplete","error_type":type(exc).__name__,
-                "notice_candidates":[],"interpretation":"Lookup failed; no conclusion about notices."}
+                "http_status":getattr(exc,"code",None),"notice_candidates":[],"interpretation":"Lookup failed; no conclusion about notices."}
 
 def screen(doi):
     doi=normalize(doi)
     try: metadata={"status":"retrieved","record":lookup(doi)}
     except (URLError, TimeoutError, ValueError, TypeError, KeyError) as exc:
-        metadata={"status":"lookup_incomplete","error_type":type(exc).__name__}
-    # Keep embedded relations separate from reverse-filter results.
-    return {"doi":doi,"metadata":metadata,"reverse":reverse_lookup(doi),
+        metadata={"status":"lookup_incomplete","error_type":type(exc).__name__,"http_status":getattr(exc,"code",None)}
+    # Do not issue a second request after a failed original DOI request.
+    if metadata["status"] != "retrieved":
+        reverse={"status":"not_attempted_after_metadata_failure","notice_candidates":[],
+                 "interpretation":"Original metadata request failed; reverse lookup deferred."}
+    else:
+        time.sleep(1)
+        reverse=reverse_lookup(doi)
+    return {"doi":doi,"metadata":metadata,"reverse":reverse,
             "status":"metadata_screening_not_misconduct_finding"}
 
 if __name__=="__main__":
@@ -110,5 +116,8 @@ if __name__=="__main__":
     results=[]
     for idx,doi in enumerate(inputs):
         if idx:time.sleep(1)
-        results.append(fn(doi))
+        result=fn(doi)
+        results.append(result)
+        if (result.get("status")=="lookup_incomplete" or result.get("metadata",{}).get("status")=="lookup_incomplete" or result.get("reverse",{}).get("status")=="lookup_incomplete"):
+            break
     print(json.dumps(results[0] if len(results)==1 else results,ensure_ascii=False,indent=2))

@@ -41,7 +41,7 @@ def lookup(originals):
     if len(q)>6000:raise ValueError('Filter URL too long')
     try:return extract(ids,get_json('https://api.crossref.org/works?'+q))
     except (URLError,TimeoutError,ValueError,TypeError,KeyError) as exc:
-        return {'status':'lookup_incomplete','input_count':len(ids),'error_type':type(exc).__name__,'matches':{}}
+        return {'status':'lookup_incomplete','input_count':len(ids),'error_type':type(exc).__name__,'http_status':getattr(exc,'code',None),'matches':{}}
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('dois',nargs='+');p.add_argument('--local-output',type=Path,required=True)

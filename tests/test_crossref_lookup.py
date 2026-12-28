@@ -4,7 +4,7 @@ import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from crossref_lookup import summarize,normalize,reverse_candidates,reverse_lookup,screen
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import URLError, HTTPError
 
 class TestMetadata(unittest.TestCase):
     def test_metadata_minimization(self):
@@ -49,7 +49,21 @@ class ReverseTests(unittest.TestCase):
         self.assertIn("filter=updates%3A10.1234%2Fa",get.call_args.args[0])
         self.assertEqual(r["notice_candidates"][0]["notice_doi"],"10.1234/c")
     def test_metadata_and_reverse_separate(self):
-        with patch("crossref_lookup.lookup",side_effect=URLError("test")),patch("crossref_lookup.reverse_lookup",return_value={"status":"complete_page","notice_candidates":[]}):
+        with patch("crossref_lookup.lookup",side_effect=URLError("test")),patch("crossref_lookup.reverse_lookup") as reverse:
             r=screen("10.1234/a")
         self.assertEqual(r["metadata"]["status"],"lookup_incomplete")
+        self.assertEqual(r["reverse"]["status"],"not_attempted_after_metadata_failure")
+        reverse.assert_not_called()
+    def test_rate_limited_original_does_not_issue_reverse(self):
+        err=HTTPError("https://api.crossref.org/works/example",429,"Too Many Requests",{},None)
+        with patch("crossref_lookup.lookup",side_effect=err),patch("crossref_lookup.reverse_lookup") as reverse:
+            r=screen("10.1234/a")
+        self.assertEqual(r["metadata"]["http_status"],429)
+        self.assertEqual(r["reverse"]["status"],"not_attempted_after_metadata_failure")
+        reverse.assert_not_called()
+    def test_success_pairs_requests_with_spacing(self):
+        with patch("crossref_lookup.lookup",return_value={"doi":"10.1234/a"}),patch("crossref_lookup.reverse_lookup",return_value={"status":"complete_page"}) as reverse,patch("crossref_lookup.time.sleep") as pause:
+            r=screen("10.1234/a")
+        pause.assert_called_once_with(1)
+        reverse.assert_called_once_with("10.1234/a")
         self.assertEqual(r["reverse"]["status"],"complete_page")
