@@ -119,3 +119,9 @@ Crossref 官方 REST API 支持重复 DOI 过滤器，参见 [Crossref 技术社
 `python scripts/numeric_screen.py relative-change 90.8 92.7 2.1`
 
 只有明确同一指标、基线分母和比较口径时才核算相对百分比变化 100×(新值−基线)/基线。示例中 92.7% 与 90.8% 相差 1.9 个百分点，但相对提升约 2.09%，与 2.1% 的表述相容。脚本用有理数计算全部舍入端点；基线区间必须严格为正。不能假定文献中“%”等同“百分点”，也不能将舍入相容当作原始数据核验通过。
+
+### NLM PMC 开放档案：仅精确版本元数据
+
+`python scripts/pmc_version_lookup.py PMCID DOI --local-output /private/pmc-version.json`
+
+来源：NIH NLM NCBI [PMC Article Datasets on AWS](https://registry.opendata.aws/ncbi-pmc)（[官方文档](https://pmc.ncbi.nlm.nih.gov/tools/pmcaws/)，[数据说明](https://pmc-oa-opendata.s3.amazonaws.com/README.txt)）。仅在已知精确 PMCID 和 DOI 时查找公开存档版本；按版本核对 DOI、作者手稿标识、档案撤稿标记、许可和对象 URL。最多十个版本，一次请求间隔至少一秒；缺页、无法匹配或访问错误停在待核，不绕过限制。版本号高不等于出版终版：非手稿仅是待和出版方比较的候选。档案的撤稿标记不是完整出版后更新核验。工具不下载 PDF、不执行内容、不自动发表或认定任何疑点；需要取得正文时先确认许可，核对对象 MD5、访问时间、出版方记录以及精确页码/图表。全文及详细取证仅留本地，不提交公开 PR。2026-12-28 单篇试点真实取回公开许可的出版存档并核对出版方相同数值，确认正常舍入可解释既有候选；不是新增研究质量发现。
