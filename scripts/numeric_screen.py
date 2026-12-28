@@ -58,6 +58,18 @@ def ratio_check(numerator, denominator, ratio):
     return compare((min(candidates),max(candidates)), rounded_interval(ratio),
                    "Ratio equals numerator / denominator, both measured in the stated compatible units, using nearest-last-decimal rounding.")
 
+def relative_change_check(baseline, final, percent):
+    """Check 100*(final-baseline)/baseline, not percentage-point difference."""
+    a,b = rounded_interval(baseline)
+    c,d = rounded_interval(final)
+    if a <= 0:
+        raise ValueError("The whole baseline interval must be positive")
+    # The ratio is monotone in final, but if final is negative the
+    # denominator extremum reverses. Evaluate all four endpoints.
+    corners = [100*(v/u-1) for u in (a,b) for v in (c,d)]
+    return compare((min(corners),max(corners)), rounded_interval(percent),
+                   "Relative percentage change is 100*(final-baseline)/baseline for the same metric and comparison; nearest-last-decimal rounding.")
+
 def component_percent(part, remainder, percent):
     """Bound 100*part/(part+remainder) with independent displayed rounding.
 
@@ -153,6 +165,8 @@ def main():
     c.add_argument("numerator",type=int); c.add_argument("denominator",type=int); c.add_argument("percent")
     r=sub.add_parser("ratio")
     r.add_argument("numerator"); r.add_argument("denominator"); r.add_argument("ratio")
+    change=sub.add_parser("relative-change")
+    change.add_argument("baseline"); change.add_argument("final"); change.add_argument("percent")
     f=sub.add_parser("component-percent")
     f.add_argument("part"); f.add_argument("remainder"); f.add_argument("percent")
     sa=sub.add_parser("shared-affine")
@@ -161,6 +175,7 @@ def main():
     try:
         result = (sum_check(args.components,args.total) if args.mode=="sum"
                   else count_percent(args.numerator,args.denominator,args.percent) if args.mode=="count-percent"
+                  else relative_change_check(args.baseline,args.final,args.percent) if args.mode=="relative-change"
                   else component_percent(args.part,args.remainder,args.percent) if args.mode=="component-percent"
                   else shared_affine_check(args.offset,args.scale,[z.split(":") for z in args.pairs]) if args.mode=="shared-affine"
                   else ratio_check(args.numerator,args.denominator,args.ratio))

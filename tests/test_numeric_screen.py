@@ -3,7 +3,7 @@ import unittest
 from fractions import Fraction
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
-from numeric_screen import rounded_interval, sum_check, count_percent, ratio_check, score_bounds, component_percent, shared_affine_check
+from numeric_screen import rounded_interval, sum_check, count_percent, ratio_check, score_bounds, component_percent, shared_affine_check, relative_change_check
 
 class NumericTests(unittest.TestCase):
     def test_precision_preserved(self):
@@ -24,6 +24,17 @@ class NumericTests(unittest.TestCase):
     def test_ratio(self):
         self.assertEqual(ratio_check("3.7","0.020","186")["classification"],"compatible_with_rounding")
         self.assertEqual(ratio_check("-1.0","2.0","-0.5")["classification"],"compatible_with_rounding")
+    def test_relative_change_not_percentage_points(self):
+        self.assertEqual(relative_change_check("90.8","92.7","2.1")["classification"],"compatible_with_rounding")
+        self.assertEqual(relative_change_check("90.8","92.7","3.0")["classification"],"not_explained_by_rounding_under_assumptions")
+    def test_relative_change_negative_final(self):
+        r=relative_change_check("2.0","-1.0","-150")
+        self.assertEqual(r["classification"],"compatible_with_rounding")
+        self.assertEqual(r["derived_interval"][0]["exact"],str(Fraction(-2000,13)))
+        self.assertEqual(r["derived_interval"][1]["exact"],str(Fraction(-6000,41)))
+    def test_relative_change_invalid(self):
+        for x in ("0.0","-2.0"):
+            with self.assertRaises(ValueError):relative_change_check(x,"1","2")
     def test_component_percent_rounding(self):
         self.assertEqual(component_percent("2.3","12.3","15.7")["classification"],"compatible_with_rounding")
         self.assertEqual(component_percent("6.4","8.2","43.9")["classification"],"compatible_with_rounding")
