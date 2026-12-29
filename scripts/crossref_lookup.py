@@ -5,7 +5,8 @@ import json
 import re
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
-from urllib.error import URLError
+from urllib.error import URLError, HTTPError
+from email.utils import parsedate_to_datetime
 import time
 
 DOI=re.compile(r"10\.\d{4,9}/[^\s]+\Z", re.I)
@@ -81,6 +82,24 @@ def reverse_candidates(original, payload):
             "notice_candidates":list(candidates.values()),
             "interpretation":"No returned notice is not proof of absence; publisher verification required."}
 
+def retry_after_seconds(exc, now=None):
+    """Preserve provider Retry-After; invalid values fall back to caller policy."""
+    if not isinstance(exc, HTTPError) or not exc.headers:
+        return None
+    raw = exc.headers.get("Retry-After")
+    if raw is None:
+        return None
+    try:
+        if raw.isdecimal():
+            return int(raw)
+        then = parsedate_to_datetime(raw)
+        if then.tzinfo is None:
+            return None
+        now = now or datetime.datetime.now(datetime.timezone.utc)
+        return max(0, int((then-now).total_seconds() + 0.999999))
+    except (ValueError, TypeError, OverflowError):
+        return None
+
 def reverse_lookup(doi):
     doi=normalize(doi)
     url="https://api.crossref.org/works?"+urlencode({"filter":"updates:"+doi,"rows":100,
@@ -90,13 +109,13 @@ def reverse_lookup(doi):
     except (URLError, TimeoutError, ValueError, TypeError, KeyError) as exc:
         return {"original_doi":doi,"query_source":"crossref_reverse_updates_filter",
                 "status":"lookup_incomplete","error_type":type(exc).__name__,
-                "http_status":getattr(exc,"code",None),"notice_candidates":[],"interpretation":"Lookup failed; no conclusion about notices."}
+                "http_status":getattr(exc,"code",None),"retry_after_seconds":retry_after_seconds(exc),"notice_candidates":[],"interpretation":"Lookup failed; no conclusion about notices."}
 
 def screen(doi):
     doi=normalize(doi)
     try: metadata={"status":"retrieved","record":lookup(doi)}
     except (URLError, TimeoutError, ValueError, TypeError, KeyError) as exc:
-        metadata={"status":"lookup_incomplete","error_type":type(exc).__name__,"http_status":getattr(exc,"code",None)}
+        metadata={"status":"lookup_incomplete","error_type":type(exc).__name__,"http_status":getattr(exc,"code",None),"retry_after_seconds":retry_after_seconds(exc)}
     # Do not issue a second request after a failed original DOI request.
     if metadata["status"] != "retrieved":
         reverse={"status":"not_attempted_after_metadata_failure","notice_candidates":[],

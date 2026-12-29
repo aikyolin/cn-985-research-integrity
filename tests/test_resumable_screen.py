@@ -48,6 +48,24 @@ class TestResume(unittest.TestCase):
         self.assertEqual(m["newly_complete"], 1)
         self.assertEqual(rs.load_state(self.path)["records"]["10.1000/a"]["attempts"], 2)
 
+    def test_global_429_cooldown_persists_and_honors_longer_header(self):
+        def rate(doi):
+            self.calls.append(doi)
+            return {"doi":doi,"metadata":{"status":"lookup_incomplete","http_status":429,
+                         "retry_after_seconds":7200},"reverse":{"status":"not_attempted_after_metadata_failure"}}
+        original=self.screen
+        self.screen=rate
+        m=self.run_batch()["metrics"]
+        self.assertEqual(m["attempted"],1)
+        self.screen=original
+        self.now+=timedelta(minutes=31)
+        m=self.run_batch()["metrics"]
+        self.assertEqual(m["provider_cooldown_active"],1)
+        self.assertEqual(self.calls,["10.1000/a"])
+        self.now+=timedelta(minutes=89)
+        m=self.run_batch()["metrics"]
+        self.assertEqual(m["newly_complete"],2)
+
     def test_partial_reverse_not_complete(self):
         self.assertFalse(rs.complete({"metadata": {"status": "retrieved"},
                          "reverse": {"status": "incomplete_page", "unmatched": 0}}))

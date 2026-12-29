@@ -64,6 +64,13 @@ def run(dois, state, path, limit, now=utcnow, screen=crossref_lookup.screen,
                     deferred=0, attempted=0, newly_complete=0, incomplete=0,
                     candidate_notices=0, not_attempted_budget=0)
     records = state["records"]
+    stop_until = state.get("provider_retry_after")
+    if stop_until and datetime.fromisoformat(stop_until) > now():
+        stats["provider_cooldown_active"] = 1
+        stats["deferred"] = len(normalized)
+        stats["checkpoint_records"] = len(records)
+        return {"status": "local_metadata_screen_only", "metrics": dict(stats),
+                "limits": "Provider cooldown active; no requests made."}
     for index, doi in enumerate(normalized):
         old = records.get(doi, {})
         if old.get("status") == "metadata_complete":
@@ -89,6 +96,15 @@ def run(dois, state, path, limit, now=utcnow, screen=crossref_lookup.screen,
         records[doi] = {"status": "metadata_complete" if done else "metadata_incomplete",
                         "attempts": attempts, "last_checked": finished.isoformat(),
                         "retry_after": retry, "latest_result": result}
+        # HTTP 429 applies to the provider, not merely the DOI that failed.
+        if any(result.get(key, {}).get("http_status") == 429
+               for key in ("metadata", "reverse")):
+            candidate = finished + timedelta(minutes=COOLDOWN_MINUTES)
+            for key in ("metadata", "reverse"):
+                raw = result.get(key, {}).get("retry_after_seconds")
+                if type(raw) is int and raw >= 0:
+                    candidate = max(candidate, finished + timedelta(seconds=raw))
+            state["provider_retry_after"] = candidate.isoformat()
         save_state(path, state)
         stats["attempted"] += 1
         stats["newly_complete" if done else "incomplete"] += 1

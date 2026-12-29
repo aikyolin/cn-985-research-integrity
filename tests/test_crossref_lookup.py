@@ -2,11 +2,23 @@ import sys
 from pathlib import Path
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
-from crossref_lookup import summarize,normalize,reverse_candidates,reverse_lookup,screen
+from crossref_lookup import summarize,normalize,reverse_candidates,reverse_lookup,screen,retry_after_seconds
 from unittest.mock import patch
 from urllib.error import URLError, HTTPError
 
 class TestMetadata(unittest.TestCase):
+    def test_retry_after_header_seconds_and_http_date(self):
+        from datetime import datetime, timezone
+        from email.message import Message
+        hdr=Message()
+        error=HTTPError("https://api.crossref.org/works",429,"rate",hdr,None)
+        hdr["Retry-After"]="7200"
+        self.assertEqual(retry_after_seconds(error),7200)
+        hdr.replace_header("Retry-After","Sat, 26 Dec 2026 02:00:00 GMT")
+        self.assertEqual(retry_after_seconds(error,datetime(2026,12,26,tzinfo=timezone.utc)),7200)
+        hdr.replace_header("Retry-After","bogus")
+        self.assertIsNone(retry_after_seconds(error))
+
     def test_metadata_minimization(self):
         r=summarize('10.1234/Test',{'message':{'DOI':'10.1234/test','title':['Synthetic'],'author':[{'email':'fixture@example.invalid'}],'update-to':[{'DOI':'10.1234/original','type':'correction','source':'publisher'}]}})
         self.assertNotIn('author',r)
