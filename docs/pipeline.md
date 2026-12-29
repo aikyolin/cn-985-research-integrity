@@ -138,3 +138,6 @@ Crossref 同一轮应顺序执行，不同时启动标题、元数据、反向�
 
 ### Checkpoint recovery boundary
 `scripts/checkpoint_coverage.py <bibliography-shards> --state <private-checkpoint>` is a read-only offline reconciliation. It prints aggregate coverage and a sorted DOI-set SHA256, requires a recovered checkpoint file and verifies matching DOI keys. Missing record means no recovered evidence, **not** that a DOI has never been queried. Do not rerun a lost historical queue solely because its checkpoint is absent. A complete metadata record is not a paper-quality finding.
+
+### 避免云端工作区重置后重复检索
+`resumable_screen.py` 默认拒绝缺失检查点；必须先恢复原私有检查点。仅确知全新队列时才指定 `--initialize-new-state`（不覆盖已存在的状态）。加载时校验 DOI 与最新结果的对应、完成状态是否真的满足两次查询完整以及时区；写入时对文件与父目录落盘。此举不会重建已经丢失的明细，更不会把旧的统计总数自动转换为未检索或已完成的具体 DOI。

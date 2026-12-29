@@ -96,6 +96,33 @@ class TestResume(unittest.TestCase):
         self.assertEqual(out["metrics"]["provider_cooldown_active"],1)
         self.assertEqual(self.calls,[])
 
+    def test_missing_checkpoint_requires_explicit_initialization(self):
+        with self.assertRaisesRegex(ValueError, "recover it"):
+            rs.load_state(self.path, allow_new=False)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(rs.load_state(self.path, allow_new=True)["records"], {})
+
+    def test_complete_claim_cannot_skip_incomplete_metadata(self):
+        rs.save_state(self.path, {"version": 1, "records": {
+            "10.1000/a": {"status": "metadata_complete",
+                "latest_result": {"doi": "10.1000/a", "metadata": {"status": "retrieved"},
+                    "reverse": {"status": "incomplete_page", "unmatched": 0}}}}})
+        with self.assertRaisesRegex(ValueError, "incomplete provider"):
+            rs.load_state(self.path, allow_new=False)
+
+    def test_checkpoint_record_identity(self):
+        rs.save_state(self.path, {"version": 1, "records": {
+            "10.1000/a": {"status": "metadata_incomplete",
+                "latest_result": {"doi": "10.1000/b"}}}})
+        with self.assertRaisesRegex(ValueError, "DOI/result mismatch"):
+            rs.load_state(self.path, allow_new=False)
+
+    def test_naive_provider_cooldown_rejected(self):
+        rs.save_state(self.path, {"version": 1, "records": {},
+                                 "provider_retry_after": "2026-12-29T12:00:00"})
+        with self.assertRaisesRegex(ValueError, "timezone"):
+            rs.load_state(self.path, allow_new=False)
+
     def test_invalid_limit(self):
         with self.assertRaises(ValueError):
             self.run_batch(51)

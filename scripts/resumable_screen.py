@@ -42,12 +42,33 @@ def checkpoint_lock(path):
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-def load_state(path):
+def load_state(path, *, allow_new=True):
     if not path.exists():
+        if not allow_new:
+            raise ValueError("Private checkpoint missing; recover it before requesting more DOIs. If this is genuinely a new queue, explicitly initialize.")
         return {"version": VERSION, "records": {}}
     st = json.loads(path.read_text(encoding="utf-8"))
     if st.get("version") != VERSION or not isinstance(st.get("records"), dict):
         raise ValueError("Unsupported checkpoint shape")
+    for doi, row in st["records"].items():
+        if doi_queue.normalize(doi) != doi or not isinstance(row, dict):
+            raise ValueError("Invalid private checkpoint DOI key or row")
+        result = row.get("latest_result")
+        if not isinstance(result, dict) or result.get("doi") != doi:
+            raise ValueError("Private checkpoint DOI/result mismatch")
+        if row.get("status") not in ("metadata_complete", "metadata_incomplete"):
+            raise ValueError("Invalid checkpoint status")
+        if row["status"] == "metadata_complete" and not complete(result):
+            raise ValueError("Checkpoint marks incomplete provider result complete")
+        for key in ("last_checked", "retry_after"):
+            value = row.get(key)
+            if value is not None:
+                parsed = datetime.fromisoformat(value)
+                if parsed.tzinfo is None:
+                    raise ValueError("Checkpoint datetime lacks timezone")
+    retry = st.get("provider_retry_after")
+    if retry is not None and datetime.fromisoformat(retry).tzinfo is None:
+        raise ValueError("Provider cooldown datetime lacks timezone")
     return st
 
 
@@ -62,6 +83,12 @@ def save_state(path, state):
             out.flush()
             os.fsync(out.fileno())
             os.replace(tmp, path)
+            # Persist the directory entry as well as the contents on POSIX.
+            fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
         finally:
             tmp.unlink(missing_ok=True)
 
@@ -143,6 +170,8 @@ def main():
     parser.add_argument("shards", type=Path)
     parser.add_argument("--state", type=Path, required=True, help="Private local JSON checkpoint outside repo")
     parser.add_argument("--limit", type=int, default=10)
+    parser.add_argument("--initialize-new-state", action="store_true",
+                        help="Explicitly allow creating a checkpoint, only for a verified new queue")
     args = parser.parse_args()
     if not 1 <= args.limit <= 50:
         parser.error("limit must be 1–50")
@@ -155,9 +184,13 @@ def main():
     # or a different batch tool is not serialized by this lock.
     try:
         with checkpoint_lock(args.state.resolve()):
-            st = load_state(args.state)
+            if args.initialize_new_state and args.state.exists():
+                raise ValueError("Initialization refused: checkpoint already exists")
+            st = load_state(args.state, allow_new=args.initialize_new_state)
+            if args.initialize_new_state:
+                save_state(args.state, st)
             result = run(queue["dois"], st, args.state, args.limit)
-    except RuntimeError as exc:
+    except (RuntimeError, ValueError) as exc:
         parser.exit(2, str(exc) + "\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
