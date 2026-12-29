@@ -47,15 +47,19 @@ def reverse_candidates(original, payload):
     m=payload["message"]
     items=m["items"]
     total=m["total-results"]
-    if not isinstance(items,list) or type(total) is not int or total<0:
+    if not isinstance(items,list) or type(total) is not int or total<0 or len(items)>total:
         raise ValueError("Unexpected reverse result shape")
     candidates={}
     unmatched=0
+    duplicates=0
+    seen=set()
     for row in items:
         try: notice=normalize(row["DOI"])
         except (ValueError,KeyError,TypeError,AttributeError):
             unmatched+=1
             continue
+        if notice in seen:duplicates+=1
+        seen.add(notice)
         matches=[]
         for edge in row.get("update-to",[]):
             try: target=normalize(edge["DOI"])
@@ -72,8 +76,8 @@ def reverse_candidates(original, payload):
                 if edge not in record["matching_edges"]:record["matching_edges"].append(edge)
         else: unmatched+=1
     return {"original_doi":original,"query_source":"crossref_reverse_updates_filter",
-            "total_results":total,"returned":len(items),"unmatched":unmatched,
-            "status":"complete_page" if len(items)>=total else "incomplete_page",
+            "total_results":total,"returned":len(items),"unmatched":unmatched,"duplicates":duplicates,
+            "status":"complete_page" if len(items)==total and not unmatched and not duplicates else "incomplete_page",
             "notice_candidates":list(candidates.values()),
             "interpretation":"No returned notice is not proof of absence; publisher verification required."}
 

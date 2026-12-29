@@ -1,4 +1,6 @@
-import unittest
+import unittest,sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from crossref_batch_metadata import extract,lookup
 A='10.1234/a';B='10.1234/b'
 def row(d):return {'DOI':d,'title':['Example'],'author':[{'name':'Excluded'}]}

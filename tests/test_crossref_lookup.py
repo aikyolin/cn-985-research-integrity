@@ -34,8 +34,16 @@ class ReverseTests(unittest.TestCase):
         result=reverse_candidates(original,payload)
         self.assertEqual([x["notice_doi"] for x in result["notice_candidates"]],["10.1234/notice","10.1234/multi"])
         self.assertEqual(result["unmatched"],2)
-        self.assertEqual(result["status"],"complete_page")
+        self.assertEqual(result["status"],"incomplete_page")
+        self.assertEqual(result["duplicates"],1)
         self.assertEqual(len(result["notice_candidates"][0]["matching_edges"]),1)
+    def test_malformed_page_overcount(self):
+        with self.assertRaises(ValueError):reverse_candidates("10.1234/a",{"message":{"total-results":0,"items":[{"DOI":"10.1234/b"}]}})
+    def test_duplicate_exact_notice_not_complete(self):
+        item={"DOI":"10.1234/b","update-to":[{"DOI":"10.1234/a"}]}
+        r=reverse_candidates("10.1234/a",{"message":{"total-results":2,"items":[item,item]}})
+        self.assertEqual(r["status"],"incomplete_page")
+        self.assertEqual(len(r["notice_candidates"]),1)
     def test_truncated_page(self):
         r=reverse_candidates("10.1234/a",{"message":{"total-results":1000,"items":[]}})
         self.assertEqual(r["status"],"incomplete_page")
