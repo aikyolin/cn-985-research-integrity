@@ -7,6 +7,8 @@ import argparse
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 import json
+import fcntl
+from contextlib import contextmanager
 from pathlib import Path
 import os
 import tempfile
@@ -22,6 +24,22 @@ MAX_COOLDOWN_MINUTES = 1440
 
 def utcnow():
     return datetime.now(timezone.utc)
+
+
+@contextmanager
+def checkpoint_lock(path):
+    """One cooperating process per private state; never overlap provider requests."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_name(path.name + ".lock")
+    with lock_path.open("a", encoding="utf-8") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("Checkpoint is already in use; no request made") from exc
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def load_state(path):
@@ -131,9 +149,16 @@ def main():
     root = Path(__file__).resolve().parents[1]
     if args.state.resolve().is_relative_to(root):
         parser.error("checkpoint must be outside repository")
-    st = load_state(args.state)
     queue = doi_queue.queue(args.shards)
-    result = run(queue["dois"], st, args.state, args.limit)
+    # Lock covers load, provider cooldown decision, all network calls and writes.
+    # Every invocation must reuse the same private checkpoint. Another state path
+    # or a different batch tool is not serialized by this lock.
+    try:
+        with checkpoint_lock(args.state.resolve()):
+            st = load_state(args.state)
+            result = run(queue["dois"], st, args.state, args.limit)
+    except RuntimeError as exc:
+        parser.exit(2, str(exc) + "\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

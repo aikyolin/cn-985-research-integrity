@@ -133,3 +133,5 @@ Crossref 同一轮应顺序执行，不同时启动标题、元数据、反向�
 本地已合法获取的精确版本文件可用 `python scripts/pmc_artifact_verify.py /private/file.pdf "完整官方对象URL（含md5）" PMC123.1` 检查原档案 MD5 并记录 SHA-256；只读取本地字节，不下载、不解析全文、不把散列相符等同出版版本或研究质量。MD5 不符退出码2。
 
 单 DOI 可恢复检查点现保存 **provider_retry_after**（HTTP 429 后的全提供方冷却），不仅延迟失败 DOI；再次运行时如仍处于冷却，则不发起任何请求，指标标明 provider_cooldown_active。Retry-After 支持秒数与 HTTP 日期，采用至少30分钟或服务方更长要求。该保证适用于本地同一检查点的串行运行；不要另开检查点绕过冷却。未重新发起在线查询，本版通过模拟 HTTP 错误测试。
+
+同一私有 checkpoint 的命令行续跑现在使用非阻塞进程锁，整个读取、限流判断、请求及保存均处于同一锁内；竞争进程退出而不触发请求。锁仅涵盖共用同一个 checkpoint 的合作进程（Linux/macOS），不同 checkpoint、其他批处理脚本或不同机器并不自动互斥；维护者仍需串行执行，并在恢复旧状态前检查全局限流时间。不要因为缺失 checkpoint 或换工具绕开服务方限流。
