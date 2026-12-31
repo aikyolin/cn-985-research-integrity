@@ -49,6 +49,55 @@ def count_percent(numerator, denominator, percent):
     return compare((expected, expected), rounded_interval(percent),
                    "Counts are exact; percentage uses that denominator, in percent rather than fraction, with nearest-last-decimal rounding.")
 
+def shared_count_denominator(percentages, maximum):
+    """Find common possible denominators under one unweighted pooled count per row.
+
+    Inclusive ties are conservative. Does not test averages, different
+    denominators, weights, or the actual aggregation rule.
+    """
+    if type(maximum) is not int or not 1 <= maximum <= 100000:
+        raise ValueError("Require exact integer maximum from 1 to 100000")
+    if not isinstance(percentages, (list, tuple)) or not 1 <= len(percentages) <= 100:
+        raise ValueError("Supply 1–100 displayed percentages")
+    intervals = [rounded_interval(p) for p in percentages]
+    if any(hi < 0 or lo > 100 for lo, hi in intervals):
+        raise ValueError("Percentages must overlap [0, 100]")
+    def possible(n, interval):
+        lo, hi = interval
+        a = max(0, -(-lo*n//100))
+        b = min(n, hi*n//100)
+        return a <= b
+    candidates = [n for n in range(1, maximum+1)
+                  if all(possible(n, interval) for interval in intervals)]
+    return {"status": OUTCOME,
+            "classification": "compatible_with_rounding" if candidates
+            else "not_explained_by_rounding_under_assumptions",
+            "maximum_denominator": maximum, "possible_shared_denominators": candidates,
+            "assumptions": "Each displayed percentage is one exact unweighted count divided by the same positive integer denominator; nearest-last-decimal rounding, inclusive ties.",
+            "limitations": "No actual denominator inferred. Averages of subgroup scores, model-specific denominators, weighting and other aggregation rules are not this model."}
+
+def grouped_count_percent(groups, percent, *, aggregation):
+    """Check explicitly supplied exact group counts, with a declared aggregation."""
+    if aggregation not in ("pooled", "macro"):
+        raise ValueError("Choose pooled or macro aggregation explicitly")
+    if not isinstance(groups, (list, tuple)) or not 1 <= len(groups) <= 100:
+        raise ValueError("Supply 1–100 count/denominator groups")
+    for pair in groups:
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            raise ValueError("Each group must contain count and denominator")
+        k, n = pair
+        if type(k) is not int or type(n) is not int or not 0 <= k <= n or n <= 0:
+            raise ValueError("Require exact integers, 0 <= count <= denominator, denominator > 0")
+    if aggregation == "pooled":
+        expected = Fraction(100*sum(k for k,n in groups), sum(n for k,n in groups))
+    else:
+        expected = sum(Fraction(100*k,n) for k,n in groups)/len(groups)
+    result = compare((expected, expected), rounded_interval(percent),
+                     "Exact per-group counts; " + aggregation + " aggregation; percentages use nearest-last-decimal rounding.")
+    result["aggregation"] = aggregation
+    result["limitations"] = "Tests supplied counts only; does not infer actual group sizes, predictions or aggregation rules."
+    return result
+
 def ratio_check(numerator, denominator, ratio):
     a,b = rounded_interval(numerator)
     c,d = rounded_interval(denominator)

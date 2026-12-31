@@ -3,9 +3,35 @@ import unittest
 from fractions import Fraction
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"scripts"))
-from numeric_screen import rounded_interval, sum_check, count_percent, ratio_check, score_bounds, component_percent, shared_affine_check, relative_change_check
+from numeric_screen import rounded_interval, sum_check, count_percent, ratio_check, score_bounds, component_percent, shared_affine_check, relative_change_check, shared_count_denominator, grouped_count_percent
 
 class NumericTests(unittest.TestCase):
+    def test_shared_denominator_vs_macro_synthetic_calibration(self):
+        values = ("85.2", "87.3", "79.8", "83.6")
+        sizes = (45, 55, 65, 70)
+        rows = [(39,46,55,60), (39,49,56,61), (35,44,52,57), (38,47,53,58)]
+        # Hypothetical fixtures only: not patient-level data or real group sizes.
+        result = shared_count_denominator(values, 235)
+        self.assertEqual(result["possible_shared_denominators"], [])
+        for counts, percent in zip(rows, values):
+            groups = list(zip(counts, sizes))
+            self.assertEqual(grouped_count_percent(groups, percent, aggregation="macro")["classification"], "compatible_with_rounding")
+            self.assertEqual(grouped_count_percent(groups, percent, aggregation="pooled")["classification"], "not_explained_by_rounding_under_assumptions")
+    def test_shared_denominator_matches_brute_force(self):
+        for values in [("0.0","100.0"), ("12","13"), ("33.3","66.7"), ("50.0","14.3")]:
+            actual = shared_count_denominator(values, 50)["possible_shared_denominators"]
+            expected = [n for n in range(1,51) if all(
+                any(abs(Fraction(100*k,n)-Fraction(p)) <= (rounded_interval(p)[1]-Fraction(p))
+                    for k in range(n+1)) for p in values)]
+            self.assertEqual(actual, expected)
+    def test_aggregation_requires_valid_counts(self):
+        with self.assertRaises(ValueError):
+            grouped_count_percent([(1,3)], "33.3", aggregation="unknown")
+        for pair in [(3,2),(-1,2),(0,0),(True,2)]:
+            with self.assertRaises(ValueError):
+                grouped_count_percent([pair], "50.0", aggregation="macro")
+        with self.assertRaises(ValueError):
+            shared_count_denominator(["50.0"], True)
     def test_precision_preserved(self):
         self.assertEqual(rounded_interval("1.20"), (Fraction(239,200),Fraction(241,200)))
         self.assertNotEqual(rounded_interval("1.20"),rounded_interval("1.2"))
